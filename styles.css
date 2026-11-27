@@ -189,3 +189,16 @@ select.input { appearance: none; -webkit-appearance: none; }
 .dots i, .dot { display: inline-block; width: 6px; height: 6px; border-radius: 3px; }
 .dot { width: 8px; height: 8px; border-radius: 4px; }
 .bar-v { width: 6px; align-self: stretch; border-radius: 3px; flex-shrink: 0; }
+
+/* ---------- Fase 5 */
+.tile.extra { background: var(--extra); color: #fff; }
+.tile { text-align: left; }
+.ag-line { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.card.ext { background: #EEF1F6; border: 1px dashed #C3CCDB; }
+.stage-bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #B98336; }
+.stage-bar i { display: block; height: 100%; }
+.stage-legend { font-size: 13px; }
+.stage-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 6px; vertical-align: -1px; }
+.bars7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: end; height: 140px; }
+.b7 { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; font-size: 11px; color: var(--muted); }
+.b7 i { display: block; width: 100%; border-radius: 8px; }

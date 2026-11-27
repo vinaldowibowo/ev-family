@@ -1,9 +1,9 @@
-/* EV Family — aplikasi web (Fase 4: + kalender, tugas keluarga, verifikasi) */
+/* EV Family — aplikasi web (Fase 5: + agenda dari kalender HP, data tidur, notifikasi hujan) */
 (function () {
   'use strict';
 
   var CFG = window.EVF_CONFIG || {};
-  var APP_VERSION = '0.4.0';
+  var APP_VERSION = '0.5.0';
   var TZ = 'Asia/Jakarta';
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -96,6 +96,7 @@
     storm: '<path d="M7 15a4 4 0 0 1 .5-8 5 5 0 0 1 9.6 1.5A3.5 3.5 0 0 1 17 15z"/><path d="M12 15l-2 4h4l-2 4"/>',
     fog: '<path d="M4 10h16M4 14h16M6 18h12M7 6h10"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
     bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'
   };
   function svg(name, size, sw) { return '<svg width="' + (size || 22) + '" height="' + (size || 22) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 1.8) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[name] + '</svg>'; }
@@ -289,7 +290,7 @@
   /* ============================================================ screens */
   ROUTES.beranda = function () {
     var m = monthOf(todayStr());
-    loadMonth(m).catch(quietFail); loadBoot().catch(quietFail); loadTasks().catch(quietFail);
+    loadMonth(m).catch(quietFail); loadBoot().catch(quietFail); loadTasks().catch(quietFail); loadExt().catch(quietFail); loadSleep().catch(quietFail);
     if (S.weather && Date.now() - S.weather.at > 30 * 60 * 1000 && store.get('geoOk')) loadWeather();
     var sum = summarize(S.tx[m]);
     var h = hourNow(), salam = h < 11 ? 'Pagi' : h < 15 ? 'Siang' : h < 18 ? 'Sore' : 'Malam';
@@ -302,14 +303,11 @@
     var doneN = tt.filter(function (t) { return isDone(statusOf(km, t.id, d0)); }).length;
     var wait = waitingList();
     var belum = tt.filter(function (t) { return statusOf(km, t.id, d0) === 'belum'; });
-    var agendaToday = (S.tasks.tugas || []).filter(function (t) { return t.jenis === 'agenda' && occurs(t, d0); }).sort(sortByJam);
     var pctT = tt.length ? Math.round(doneN / tt.length * 100) : 0;
     var attention = (wait.length || belum.length) ? '<div class="sec-title">Perlu perhatian <button class="chip" data-act="go" data-to="tugas">Semua tugas</button></div><div class="stack" style="gap:8px">' +
       wait.slice(0, 2).map(function (x) { return '<div class="card warn row" style="padding:10px 12px">' + av(x.t.pemilik, 36) + '<span class="grow" style="flex:1;min-width:0"><b>' + esc(x.t.judul) + '</b><br><span class="small" style="color:#8A4B0F">Sudah dikerjakan · perlu dicek</span></span><button class="chip dark" style="min-height:36px" data-act="task-verify" data-id="' + esc(x.t.id) + '" data-d="' + x.k.tanggal + '">Beres</button></div>'; }).join('') +
       belum.slice(0, 3).map(function (t) { return taskRow(t, d0, km); }).join('') + '</div>' : '';
-    var agendaHtml = agendaToday.length ? '<div class="sec-title">Agenda hari ini <button class="chip" data-act="go" data-to="kalender">Kalender</button></div><div class="list">' + agendaToday.slice(0, 4).map(function (t) {
-      return '<button class="item" data-act="task-edit" data-id="' + esc(t.id) + '"><span class="ic" style="background:#DDEFEA;color:#0F6B74;width:52px;border-radius:12px">' + esc(t.jam || 'Hari') + '</span><span class="grow"><span class="t">' + esc(t.judul) + '</span><span class="s">' + esc(memberOf(t.pemilik).nama) + '</span></span></button>';
-    }).join('') + '</div>' : '';
+    var agendaHtml = '<div class="grid2">' + agendaTile(d0) + sleepTile() + '</div>';
     return '<div class="app">' +
       '<div class="top hello"><div style="flex:1"><small>' + esc(dateLong(todayStr())) + '</small><h1>' + salam + ', ' + esc(S.me ? S.me.nama : '') + '</h1></div>' +
       '<button class="avatar" data-act="go" data-to="pengaturan" aria-label="Pengaturan">' + esc(S.me ? S.me.id : '?') + '</button></div>' +
@@ -595,6 +593,7 @@
 
   /* ---------- pengaturan */
   ROUTES.pengaturan = function () {
+    loadBoot().catch(quietFail); loadExt().catch(quietFail); loadSleep().catch(quietFail);
     return '<div class="app">' + topBar('Pengaturan', 'beranda') +
       '<div class="card lg row"><span class="avatar">' + esc(S.me ? S.me.id : '?') + '</span><span class="grow" style="flex:1"><b>' + esc(S.me ? S.me.nama : '') + '</b><br><span class="small muted">Masuk di perangkat ini</span></span></div>' +
       '<div class="list">' +
@@ -605,7 +604,7 @@
       '<div class="sec-title">Anggota keluarga <button class="chip" data-act="add-member">+ Tambah</button></div><div class="list">' + members().filter(function (x) { return x.id !== 'VE'; }).map(function (x) {
         return '<div class="item">' + av(x.id, 38) + '<span class="grow"><span class="t">' + esc(x.nama) + '</span><span class="s">' + (x.punya_akses ? 'Akses penuh' : 'Tanpa akses · tugasnya perlu dicek') + '</span></span></div>';
       }).join('') + '</div>' +
-      '<div class="banner">Notifikasi hujan pukul 06.00, agenda dari kalender HP, dan data tidur hadir di Fase 5.</div>' +
+      notifSection() +
       '<button class="btn block danger" data-act="logout">Keluar dari perangkat ini</button>' +
       '<p class="small muted center">EV Family v' + APP_VERSION + '</p></div>' + nav('beranda');
   };
@@ -746,7 +745,7 @@
   };
 
   ROUTES.kalender = function () {
-    loadTasks().catch(quietFail);
+    loadTasks().catch(quietFail); loadExt().catch(quietFail);
     var m = S.calMonth || (S.calMonth = monthOf(todayStr()));
     var y = Number(m.slice(0, 4));
     loadPos(y).catch(quietFail);
@@ -762,18 +761,20 @@
       var out = [];
       tugas.forEach(function (t) { if (occurs(t, d)) out.push({ kind: t.jenis, t: t, jam: t.jam || '' }); });
       pos.forEach(function (p) { if (p.jatuh_tempo === d) out.push({ kind: 'pos', p: p, jam: '' }); });
+      out = out.concat(extOn(d));
       return out.sort(function (a, b) { return (a.jam || '00') < (b.jam || '00') ? -1 : 1; });
     }
     var today = todayStr();
     var grid = cells.map(function (d, idx) {
       if (!d) return '<span></span>';
       var its = itemsOn(d), isSel = d === sel, sunday = idx % 7 === 6;
-      var dots = its.slice(0, 3).map(function (x) { return '<i style="background:' + (x.kind === 'agenda' ? WARNA_AGENDA : x.kind === 'pos' ? WARNA_POS : WARNA_TUGAS) + '"></i>'; }).join('');
-      return '<button class="day' + (isSel ? ' sel' : '') + (d === today ? ' today' : '') + (sunday ? ' sun' : '') + '" data-act="cal-day" data-v="' + d + '" aria-label="' + esc(dateLong(d)) + '"><span>' + (+d.slice(8, 10)) + '</span><span class="dots">' + dots + '</span></button>';
+      var dots = its.slice(0, 3).map(function (x) { return '<i style="background:' + (x.kind === 'agenda' ? WARNA_AGENDA : x.kind === 'pos' ? WARNA_POS : x.kind === 'libur' ? WARNA_LIBUR : x.kind === 'luar' ? WARNA_LUAR : WARNA_TUGAS) + '"></i>'; }).join('');
+      return '<button class="day' + (isSel ? ' sel' : '') + (d === today ? ' today' : '') + (sunday || its.some(function (x) { return x.kind === 'libur'; }) ? ' sun' : '') + '" data-act="cal-day" data-v="' + d + '" aria-label="' + esc(dateLong(d)) + '"><span>' + (+d.slice(8, 10)) + '</span><span class="dots">' + dots + '</span></button>';
     }).join('');
     var km = kejMap();
     var list = itemsOn(sel);
     var listHtml = list.length ? '<div class="stack" style="gap:8px">' + list.map(function (x) {
+      if (x.kind === 'luar' || x.kind === 'libur') return extCard(x);
       if (x.kind === 'pos') return '<button class="card row" style="border:0;text-align:left" data-act="go" data-to="pos"><span class="bar-v" style="background:' + WARNA_POS + '"></span><span class="grow" style="flex:1"><b>' + esc(x.p.nama) + '</b><br><span class="small muted">Pos tahunan · ' + rpS(x.p.nominal) + '</span></span><span class="small muted">Seharian</span></button>';
       var t = x.t, st = statusOf(km, t.id, sel);
       return '<button class="card row" style="border:0;text-align:left" data-act="task-edit" data-id="' + esc(t.id) + '"><span class="bar-v" style="background:' + (t.jenis === 'agenda' ? WARNA_AGENDA : WARNA_TUGAS) + '"></span><span class="grow" style="flex:1"><b class="' + (isDone(st) ? 'struck' : '') + '">' + esc(t.judul) + '</b><br><span class="small muted">' + (t.jenis === 'agenda' ? 'Agenda' : 'Tugas') + ' · ' + esc(memberOf(t.pemilik).nama) + (st === 'dikerjakan' ? ' · menunggu dicek' : '') + '</span></span><span class="small muted" style="font-weight:700">' + esc(t.jam || (t.jenis === 'agenda' ? 'Seharian' : 'Tanpa jam')) + '</span></button>';
@@ -783,7 +784,7 @@
       '<button class="icon-btn" data-act="cal-month" data-d="-1" aria-label="Bulan sebelumnya">' + svg('back', 18, 2) + '</button><button class="icon-btn" data-act="cal-month" data-d="1" aria-label="Bulan berikutnya">' + svg('next', 18, 2) + '</button>' +
       '<button class="icon-btn dark" data-act="agenda-new" data-v="' + sel + '" aria-label="Tambah agenda">' + svg('plus', 20, 2.2) + '</button></div>' +
       '<div class="card lg" style="padding:14px 10px"><div class="cal-head"><span>Sen</span><span>Sel</span><span>Rab</span><span>Kam</span><span>Jum</span><span>Sab</span><span class="sun">Min</span></div><div class="cal-grid">' + grid + '</div></div>' +
-      '<div class="chips small muted" style="gap:14px"><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_TUGAS + '"></i>Tugas</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_AGENDA + '"></i>Agenda</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_POS + '"></i>Pos tahunan</span></div>' +
+      '<div class="chips small muted" style="gap:6px 14px"><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_TUGAS + '"></i>Tugas</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_AGENDA + '"></i>Agenda</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_POS + '"></i>Pos tahunan</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_LUAR + '"></i>Kalender HP</span><span class="row" style="gap:6px"><i class="dot" style="background:' + WARNA_LIBUR + '"></i>Libur</span></div>' +
       '<div class="sec-title">' + esc(dateLong(sel)) + loadingNote('tasks') + '</div>' + listHtml + '</div>' + nav('kalender');
   };
 
@@ -916,6 +917,165 @@
     render();
   }
 
+
+  /* ============================================================ FASE 5: AGENDA HP, TIDUR, PENGATURAN NOTIFIKASI */
+  var WARNA_LUAR = '#8C97AB', WARNA_LIBUR = '#B42318';
+  var TARGET_TIDUR = 450;
+  S.ext = store.get('ext', { agenda: [], sumber: {}, sinkron_google: '', dari: null });
+  S.sleep = store.get('sleep', { list: [], sampai: null });
+  S.sleepWho = null;
+
+  function loadExt(force) {
+    var w = taskWindow();
+    if (!force && S.ext.dari === w.dari && fresh('ext')) return Promise.resolve(S.ext);
+    return once('ext', function () {
+      return api('agendaLuar.list', w).then(function (r) {
+        S.ext = { agenda: r.agenda || [], sumber: r.sumber || {}, sinkron_google: r.sinkron_google || '', dari: w.dari }; persist('ext'); render(); return S.ext;
+      });
+    });
+  }
+  function loadSleep(force) {
+    var t = todayStr();
+    if (!force && S.sleep.sampai === t && fresh('sleep')) return Promise.resolve(S.sleep);
+    return once('sleep', function () {
+      return api('tidur.list', { dari: addDays(t, -30), sampai: t }).then(function (l) { S.sleep = { list: l || [], sampai: t }; persist('sleep'); render(); return S.sleep; });
+    });
+  }
+
+  /** Agenda dari kalender HP yang jatuh pada tanggal d (seharian: tanggal selesai eksklusif). */
+  function extOn(d) {
+    return (S.ext.agenda || []).filter(function (e) {
+      var a = String(e.mulai).slice(0, 10), b = String(e.selesai || e.mulai).slice(0, 10);
+      if (e.seharian) return a <= d && (d < b || (b <= a && d === a));
+      return a <= d && b >= d;
+    }).map(function (e) {
+      var startDay = String(e.mulai).slice(0, 10) === d;
+      return { kind: e.sumber === 'libur' ? 'libur' : 'luar', e: e, jam: e.seharian ? '' : (startDay ? String(e.mulai).slice(11, 16) : '') };
+    });
+  }
+  function isHoliday(d) { return extOn(d).some(function (x) { return x.kind === 'libur'; }); }
+  function extCard(x) {
+    var e = x.e, lib = x.kind === 'libur';
+    var who = e.anggota === 'VE' ? '' : ' · ' + memberOf(e.anggota).nama;
+    return '<div class="card row ext"><span class="bar-v" style="background:' + (lib ? WARNA_LIBUR : WARNA_LUAR) + '"></span><span class="grow" style="flex:1;min-width:0"><b>' + esc(e.judul) + '</b><br><span class="small muted">' +
+      (lib ? 'Libur nasional' : 'Dari kalender HP · ' + esc(e.kalender || 'Kalender') + esc(who) + ' · hanya-baca') + '</span></span><span class="small muted" style="font-weight:700">' + esc(x.jam || 'Seharian') + '</span></div>';
+  }
+
+  /* ---------- tidur */
+  function durText(m) { m = Math.round(Number(m) || 0); return Math.floor(m / 60) + 'j ' + ('0' + (m % 60)).slice(-2) + 'm'; }
+  function sleepLabel(s) { return s >= 85 ? 'Baik' : s >= 70 ? 'Cukup' : s >= 50 ? 'Kurang' : 'Buruk'; }
+  function sleepOf(id) { return (S.sleep.list || []).filter(function (n) { return n.anggota === id; }).sort(function (a, b) { return a.tanggal < b.tanggal ? 1 : -1; }); }
+  function lastNight(id) { var n = sleepOf(id)[0]; return n && n.tanggal >= addDays(todayStr(), -1) ? n : null; }
+  function hm(s) { return String(s || '').slice(11, 16).replace(':', '.'); }
+
+  function sleepTile() {
+    var rows = ['V', 'E'].map(function (id) {
+      var n = lastNight(id);
+      return '<span style="font-size:14px">' + esc(memberOf(id).nama) + ' ' + (n ? '<b>' + n.skor + '</b> · ' + durText(n.durasi_menit) : '<span style="opacity:.75">belum ada data</span>') + '</span>';
+    }).join('');
+    return '<button class="tile extra" style="min-height:0" data-act="go" data-to="tidur"><span class="row lbl" style="gap:6px;color:var(--extra-soft)">' + svg('moon', 15, 1.8) + 'Tidur semalam</span>' + rows + '</button>';
+  }
+  function agendaTile(d) {
+    var app = (S.tasks.tugas || []).filter(function (t) { return t.jenis === 'agenda' && occurs(t, d); }).map(function (t) { return { jam: t.jam || '', judul: t.judul }; });
+    var luar = extOn(d).map(function (x) { return { jam: x.jam, judul: (x.kind === 'libur' ? 'Libur: ' : '') + x.e.judul }; });
+    var all = app.concat(luar).sort(function (a, b) { return (a.jam || '00') < (b.jam || '00') ? -1 : 1; });
+    var lines = all.slice(0, 3).map(function (x) { return '<span class="ag-line"><b>' + esc(x.jam ? x.jam + ' ' : '') + '</b>' + esc(x.judul) + '</span>'; }).join('');
+    return '<button class="tile" style="min-height:0" data-act="go" data-to="kalender"><span class="lbl">Agenda hari ini</span>' +
+      (lines || '<span class="small muted">Tidak ada agenda</span>') + (all.length > 3 ? '<span class="small muted">+' + (all.length - 3) + ' lainnya</span>' : '') + '</button>';
+  }
+
+  ROUTES.tidur = function () {
+    loadSleep().catch(quietFail); loadBoot().catch(quietFail);
+    var who = S.sleepWho || (S.me && (S.me.id === 'E' || S.me.id === 'V') ? S.me.id : 'V');
+    var list = sleepOf(who), n = list[0], today = todayStr();
+    var seg = '<div class="seg">' + ['V', 'E'].map(function (id) { return '<button class="' + (who === id ? 'on' : '') + '" data-act="sleep-who" data-v="' + id + '">' + esc(memberOf(id).nama) + '</button>'; }).join('') + '</div>';
+    var hero;
+    if (!n) {
+      hero = '<div class="empty">' + (S.sleep.sampai ? 'Belum ada data tidur untuk ' + esc(memberOf(who).nama) + '.<br>Pasang Shortcut “EV Family – Tidur” di iPhone-nya (Pengaturan → Kode untuk Shortcuts).' : 'Memuat…') + '</div>';
+    } else {
+      var dur = Math.max(n.durasi_menit, 1), staged = n.nyenyak_menit + n.rem_menit > 0;
+      var pct = function (m) { return Math.round(m / dur * 100); };
+      var when = n.tanggal === today ? 'Semalam' : n.tanggal === addDays(today, -1) ? 'Kemarin malam' : dShort(n.tanggal);
+      hero = '<div class="card extra lg stack sleep-hero" style="gap:14px">' +
+        '<div class="spread" style="align-items:flex-end"><span class="stack" style="gap:2px"><span class="small" style="color:var(--extra-soft);font-weight:600;font-size:13px">' + esc(when) + ' · ' + hm(n.mulai) + '–' + hm(n.selesai) + '</span>' +
+        '<span style="font-size:44px;font-weight:800;line-height:1">' + n.skor + '</span><span style="font-weight:600">' + sleepLabel(n.skor) + ' · ' + durText(n.durasi_menit) + '</span></span>' +
+        '<span class="small" style="color:var(--extra-soft)">Target ' + durText(TARGET_TIDUR) + '</span></div>' +
+        (staged ? '<div class="stage-bar"><i style="width:' + pct(n.nyenyak_menit) + '%;background:#F2C46B"></i><i style="width:' + pct(n.rem_menit) + '%;background:#FFF1D6"></i><i style="width:' + pct(n.ringan_menit) + '%;background:#B98336"></i></div>' +
+          '<div class="grid2 stage-legend" style="gap:8px 12px"><span><i style="background:#F2C46B"></i>Nyenyak ' + durText(n.nyenyak_menit) + '</span><span><i style="background:#FFF1D6"></i>REM ' + durText(n.rem_menit) + '</span>' +
+          '<span><i style="background:#B98336;border:1px solid #F6E7C8"></i>Ringan ' + durText(n.ringan_menit) + '</span><span><i style="background:#F5B78B"></i>Terjaga ' + n.terjaga_kali + ' kali</span></div>'
+          : '<span class="small" style="color:var(--extra-soft)">Jam tangan hanya mengirim total tidur (tanpa tahap nyenyak/REM). Terjaga ' + n.terjaga_kali + ' kali.</span>') +
+        '</div>';
+    }
+    var days = [], sum = 0, cnt = 0;
+    for (var i = 6; i >= 0; i--) {
+      var d = addDays(today, -i), x = list.filter(function (r) { return r.tanggal === d; })[0];
+      if (x) { sum += x.durasi_menit; cnt++; }
+      days.push({ d: d, n: x });
+    }
+    var bars = days.map(function (o) {
+      var h = o.n ? Math.max(8, Math.min(1, o.n.durasi_menit / 600) * 110) : 4;
+      var isT = o.d === (n ? n.tanggal : today);
+      return '<span class="b7"><i style="height:' + Math.round(h) + 'px;background:' + (o.n ? (isT ? 'var(--extra)' : '#D9E2F0') : 'var(--divider)') + '" title="' + (o.n ? durText(o.n.durasi_menit) : 'tidak ada data') + '"></i><span' + (isT ? ' style="font-weight:700;color:var(--ink)"' : '') + '>' + HARI[weekday(o.d)].slice(0, 3) + '</span></span>';
+    }).join('');
+    return '<div class="app">' + topBar('Kualitas tidur', 'beranda', loadingNote('sleep')) + seg + hero +
+      '<div class="card lg stack" style="gap:14px"><div class="spread"><b style="font-size:16px">7 hari terakhir</b><span class="small muted">' + (cnt ? 'Rata-rata ' + durText(sum / cnt) : 'Belum ada data') + '</span></div><div class="bars7">' + bars + '</div></div>' +
+      '<div class="card stack" style="gap:4px"><b style="font-size:13px">Sumber data</b><span class="small muted" style="line-height:1.5">Huawei Health → Apple Health → Shortcuts, terkirim otomatis tiap pagi. Skor dihitung EV Family dari durasi (target 7j 30m), porsi tidur nyenyak/REM, dan berapa kali terbangun.' +
+      (n ? ' Data terakhir: ' + esc(dateLong(n.tanggal)) + '.' : '') + '</span></div></div>' + nav('beranda');
+  };
+
+  /* ---------- pengaturan: notifikasi & Shortcuts */
+  function prefs() { return (S.boot && S.boot.pengaturan) || {}; }
+  function syncStatusHtml() {
+    var src = S.ext.sumber || {};
+    var g = S.ext.sinkron_google ? String(S.ext.sinkron_google).split(' · ')[0] : '';
+    var ip = ['V', 'E'].map(function (id) { var s = src['iphone-' + id]; return memberOf(id).nama + ': ' + (s ? s.diperbarui + ' (' + s.jumlah + ')' : 'belum'); }).join(' · ');
+    var sl = ['V', 'E'].map(function (id) { var n = sleepOf(id)[0]; return memberOf(id).nama + ': ' + (n ? dShort(n.tanggal) : 'belum'); }).join(' · ');
+    return '<div class="item"><span class="grow"><span class="t">Agenda Google</span><span class="s">' + (g ? 'Sinkron ' + esc(g) + ' · otomatis tiap 30 menit' : 'Belum sinkron — jalankan menu 5 di Sheet') + '</span></span></div>' +
+      '<div class="item"><span class="grow"><span class="t">Agenda iCloud/kantor (Shortcuts)</span><span class="s">' + esc(ip) + '</span></span></div>' +
+      '<div class="item"><span class="grow"><span class="t">Data tidur (Shortcuts)</span><span class="s">' + esc(sl) + '</span></span></div>';
+  }
+  function notifSection() {
+    var p = prefs(), on = p.notifikasi_hujan !== false, amb = Number(p.ambang_hujan_persen) || 50;
+    var opts = [30, 40, 50, 60, 70, 80].map(function (n) { return '<option value="' + n + '"' + (n === amb ? ' selected' : '') + '>' + n + '%</option>'; }).join('');
+    return '<div class="sec-title">Notifikasi</div>' +
+      '<div class="toggle-row"><span><b>Notifikasi hujan pukul 06.00</b><br><span class="small muted">Muncul bila peluang hujan hari ini ≥ ambang</span></span><button class="switch" data-act="set-hujan" aria-pressed="' + on + '" aria-label="Notifikasi hujan"></button></div>' +
+      (on ? '<div class="field"><label for="set-ambang">Ambang peluang hujan</label><select id="set-ambang" class="input">' + opts + '</select></div>' : '') +
+      '<div class="sec-title">Sinkron dari iPhone ' + loadingNote('ext') + '</div><div class="list">' + syncStatusHtml() +
+      '<button class="item" data-act="shortcut-code"><span class="grow"><span class="t">Kode untuk Shortcuts</span><span class="s">Buat kode baru untuk Shortcut tidur &amp; agenda di iPhone ini</span></span>' + svg('next', 18, 2) + '</button></div>';
+  }
+  function shortcutSheet(sh) {
+    return '<b style="font-size:20px">Kode untuk Shortcuts</b><span class="small muted">Tempel dua nilai ini ke Shortcut “EV Family – Tidur” dan “EV Family – Agenda” di iPhone ' + esc(S.me ? S.me.nama : '') + '. Kode hanya ditampilkan sekali — jangan dibagikan.</span>' +
+      '<div class="field"><label for="sc-url">Alamat (URL)</label><div class="row" style="gap:8px"><input id="sc-url" class="input" style="flex:1;min-width:0" readonly value="' + esc(CFG.API_URL || '') + '"><button class="chip" data-act="copy" data-v="sc-url">Salin</button></div></div>' +
+      '<div class="field"><label for="sc-token">Kode (token)</label><div class="row" style="gap:8px"><input id="sc-token" class="input" style="flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:13px" readonly value="' + esc(sh.token) + '"><button class="chip" data-act="copy" data-v="sc-token">Salin</button></div></div>' +
+      '<span class="small muted">Kode lama tetap berlaku. Untuk mencabut, ubah kolom <b>aktif</b> menjadi FALSE di tab Perangkat.</span><button class="btn block" data-act="close-sheet">Selesai</button>';
+  }
+  function savePrefs(patch) {
+    if (!S.boot) return;
+    var before = Object.assign({}, prefs());
+    S.boot.pengaturan = Object.assign({}, before, patch); persist('boot'); render();
+    api('pengaturan.simpan', patch).then(function (r) { S.boot.pengaturan = r; persist('boot'); render(); toast('Pengaturan tersimpan'); })
+      .catch(function (e) { S.boot.pengaturan = before; persist('boot'); render(); quietFail(e); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]'); if (!el) return;
+    var act = el.getAttribute('data-act'), v = el.getAttribute('data-v');
+    if (act === 'sleep-who') { S.sleepWho = v; render(); }
+    else if (act === 'set-hujan') savePrefs({ notifikasi_hujan: !(prefs().notifikasi_hujan !== false) });
+    else if (act === 'shortcut-code') {
+      toast('Membuat kode…');
+      api('auth.kodeShortcut').then(function (r) { S.sheet = { type: 'shortcut', token: r.token }; render(); }).catch(quietFail);
+    } else if (act === 'copy') {
+      var inp = document.getElementById(v); if (!inp) return;
+      var done = function () { toast('Tersalin'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(inp.value).then(done, function () { inp.select(); document.execCommand('copy'); done(); });
+      else { inp.select(); document.execCommand('copy'); done(); }
+    }
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target.id === 'set-ambang') savePrefs({ ambang_hujan_persen: Number(e.target.value) });
+  });
+
   /* ---------- weather */
   function weatherIcon(c) { c = Number(c); if (c === 0) return 'sun'; if (c <= 2) return 'cloudsun'; if (c === 3) return 'cloud'; if (c === 45 || c === 48) return 'fog'; if (c >= 95) return 'storm'; if (c >= 51) return 'rain'; return 'cloud'; }
   function loadWeather() {
@@ -968,7 +1128,7 @@
         '<div class="field"><label for="p-tgl">Jatuh tempo ' + (p.tipe === 'fleksibel' ? '(opsional)' : '') + '</label><input id="p-tgl" type="date" class="input" value="' + esc(p.jatuh_tempo || '') + '"></div>' +
         '<div class="field"><label for="p-pem">Penanggung jawab</label><select id="p-pem" class="input"><option value="">Berdua</option>' + ['V', 'E'].map(function (x) { return '<option value="' + x + '"' + (p.pemilik === x ? ' selected' : '') + '>' + esc(memberName(x)) + '</option>'; }).join('') + '</select></div>' +
         '<button class="btn block" data-act="save-pos">Simpan</button>' + (p.id ? '<button class="btn block danger" data-act="del-pos">Hapus pos</button>' : '');
-    }
+    } else if (sh.type === 'shortcut') body = shortcutSheet(sh);
     return '<div class="overlay" data-act="close-sheet"><div class="sheet" role="dialog" aria-modal="true" data-stop="1"><span class="handle"></span>' + body + '</div></div>';
   }
   function moneyVal(id) { var el = document.getElementById(id); return el ? digits(el.value) : 0; }
@@ -1012,7 +1172,6 @@
     var f = S.form;
     switch (act) {
       case 'go': go(el.getAttribute('data-to')); break;
-      case 'soon': toast('Hadir di Fase 4'); break;
       case 'new-tx': S.form = newForm(); go('catat'); break;
       case 'edit-tx': {
         var t = findTx(el.getAttribute('data-id'));
@@ -1027,7 +1186,8 @@
       case 'reload-aset': loadAset(true).then(function () { toast('Diperbarui'); }).catch(quietFail); render(); break;
       case 'reload-all':
         S.lastLoad = {}; S.tx = {}; S.budget = {}; S.pos = {}; S.tx12 = null; S.tasks = { tugas: [], kejadian: [], dari: null, sampai: null };
-        ['tx', 'budget', 'pos', 'tx12', 'tasks'].forEach(persist);
+        S.ext = { agenda: [], sumber: {}, sinkron_google: '', dari: null }; S.sleep = { list: [], sampai: null };
+        ['tx', 'budget', 'pos', 'tx12', 'tasks', 'ext', 'sleep'].forEach(persist);
         loadBoot(true).then(function () { toast('Data diperbarui'); }).catch(quietFail); render(); break;
       case 'f-pem': S.filter.pem = v; render(); break;
       case 'f-jenis':
