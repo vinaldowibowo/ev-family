@@ -30,6 +30,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body, button, a { touch-action: manipulation; }
 body {
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 15px; line-height: 1.4; -webkit-font-smoothing: antialiased;
@@ -202,3 +204,14 @@ select.input { appearance: none; -webkit-appearance: none; }
 .bars7 { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; align-items: end; height: 140px; }
 .b7 { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; font-size: 11px; color: var(--muted); }
 .b7 i { display: block; width: 100%; border-radius: 8px; }
+
+/* ---------- v0.6 review */
+.tag.good { background: var(--good-soft); color: var(--good); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.mini.light { background: var(--bg); }
+.mini.light span { color: var(--muted); }
+.rev-head { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.rev-note-preview { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+textarea.input { font-size: 16px; line-height: 1.45; }
+.tag.none { background: var(--divider); color: var(--muted); }
+.grid3 .mini b { font-size: 14px; white-space: nowrap; }

@@ -1,9 +1,9 @@
-/* EV Family — aplikasi web (Fase 5: + agenda dari kalender HP, data tidur, notifikasi hujan) */
+/* EV Family — aplikasi web (v0.6: + review bulanan & unduh, anggaran berlanjut, target minimal charity) */
 (function () {
   'use strict';
 
   var CFG = window.EVF_CONFIG || {};
-  var APP_VERSION = '0.5.0';
+  var APP_VERSION = '0.6.0';
   var TZ = 'Asia/Jakarta';
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -339,7 +339,7 @@
       linkCard('anggaran', 'Anggaran', budgetNote(m)) +
       linkCard('pos', 'Pos tahunan', 'Pengeluaran terencana') +
       linkCard('tujuan', 'Tujuan', 'Pendidikan, pensiun, pasif') +
-      linkCard('pengaturan', 'Pengaturan', 'Akun & perangkat') + '</div>' +
+      linkCard('review', 'Review bulanan', 'Anggaran vs aktual · unduh') + '</div>' +
       '<div class="card lg stack"><b style="font-size:16px">Ke mana uang keluar</b>' +
       '<div class="bar" style="height:12px"><i style="width:' + pInti + '%;background:var(--deep)"></i><i style="width:' + (sum.keluar ? 100 - pInti : 0) + '%;background:#E0A458"></i></div>' +
       '<div class="spread small muted"><span>Inti ' + rpS(sum.inti) + '</span><span>Non-inti ' + rpS(sum.nonInti) + '</span></div>' +
@@ -501,7 +501,7 @@
     var m = S.month || (S.month = monthOf(todayStr()));
     loadMonth(m).catch(quietFail); loadBudget(m).catch(quietFail);
     var sum = summarize(S.tx[m]);
-    var bmap = {}; (S.budget[m] || []).forEach(function (b) { bmap[b.kategori] = b.nominal; });
+    var bmap = {}, since = {}; (S.budget[m] || []).forEach(function (b) { bmap[b.kategori] = b.nominal; since[b.kategori] = b.sejak; });
     var kats = katForJenis('pengeluaran');
     var set = kats.filter(function (k) { return bmap[k.kode]; }), unset = kats.filter(function (k) { return !bmap[k.kode]; });
     function row(k) {
@@ -509,8 +509,15 @@
       var pct = lim ? used / lim : 0;
       var color = pct >= 1 ? 'var(--bad-bar)' : pct >= 0.8 ? 'var(--warn-bar)' : 'var(--deep)';
       var state = pct >= 1 ? '<b style="color:var(--bad);font-size:12px">Lewat ' + Math.round((pct - 1) * 100) + '%</b>' : pct >= 0.8 ? '<b style="color:var(--warn);font-size:12px">Hampir habis · ' + Math.round(pct * 100) + '%</b>' : '<b style="color:var(--good);font-size:12px">Aman · ' + Math.round(pct * 100) + '%</b>';
+      var foot = '<span>' + rpS(used) + ' terpakai</span><span>dari ' + rpS(lim) + '</span>';
+      if (isMin(k.kode)) {
+        color = pct >= 1 ? 'var(--good)' : 'var(--warn-bar)';
+        state = pct >= 1 ? '<b style="color:var(--good);font-size:12px">Tercapai · ' + Math.round(pct * 100) + '%</b>' : '<b style="color:var(--warn);font-size:12px">Kurang ' + rpS(lim - used) + '</b>';
+        foot = '<span>' + rpS(used) + ' tersalurkan</span><span>target min. ' + rpS(lim) + '</span>';
+      }
+      var sejak = since[k.kode] && since[k.kode] !== m ? '<span class="small muted">Berlaku sejak ' + esc(monthLabel(since[k.kode])) + '</span>' : '';
       return '<button class="card stack" style="border:0;text-align:left;gap:8px" data-act="edit-budget" data-v="' + esc(k.kode) + '"><span class="spread"><b>' + esc(k.nama) + '</b>' + state + '</span>' +
-        '<span class="bar"><i style="width:' + Math.min(100, Math.round(pct * 100)) + '%;background:' + color + '"></i></span><span class="spread small muted"><span>' + rpS(used) + ' terpakai</span><span>dari ' + rpS(lim) + '</span></span></button>';
+        '<span class="bar"><i style="width:' + Math.min(100, Math.round(pct * 100)) + '%;background:' + color + '"></i></span><span class="spread small muted">' + foot + '</span>' + sejak + '</button>';
     }
     return '<div class="app">' + topBar('Anggaran', 'uang', monthSwitch(m, 'month')) +
       (S.budget[m] && !S.budget[m].length ? '<div class="banner stack" style="gap:8px"><b>Anggaran ' + esc(monthLabel(m)) + ' masih kosong</b><span>Kategori tanpa anggaran tetap tercatat, hanya tanpa peringatan.</span><button class="chip dark" style="align-self:flex-start" data-act="budget-avg">Isi dari rata-rata 3 bulan</button></div>' : '') +
@@ -1028,10 +1035,8 @@
   function syncStatusHtml() {
     var src = S.ext.sumber || {};
     var g = S.ext.sinkron_google ? String(S.ext.sinkron_google).split(' · ')[0] : '';
-    var ip = ['V', 'E'].map(function (id) { var s = src['iphone-' + id]; return memberOf(id).nama + ': ' + (s ? s.diperbarui + ' (' + s.jumlah + ')' : 'belum'); }).join(' · ');
     var sl = ['V', 'E'].map(function (id) { var n = sleepOf(id)[0]; return memberOf(id).nama + ': ' + (n ? dShort(n.tanggal) : 'belum'); }).join(' · ');
     return '<div class="item"><span class="grow"><span class="t">Agenda Google</span><span class="s">' + (g ? 'Sinkron ' + esc(g) + ' · otomatis tiap 30 menit' : 'Belum sinkron — jalankan menu 5 di Sheet') + '</span></span></div>' +
-      '<div class="item"><span class="grow"><span class="t">Agenda iCloud/kantor (Shortcuts)</span><span class="s">' + esc(ip) + '</span></span></div>' +
       '<div class="item"><span class="grow"><span class="t">Data tidur (Shortcuts)</span><span class="s">' + esc(sl) + '</span></span></div>';
   }
   function notifSection() {
@@ -1041,10 +1046,10 @@
       '<div class="toggle-row"><span><b>Notifikasi hujan pukul 06.00</b><br><span class="small muted">Muncul bila peluang hujan hari ini ≥ ambang</span></span><button class="switch" data-act="set-hujan" aria-pressed="' + on + '" aria-label="Notifikasi hujan"></button></div>' +
       (on ? '<div class="field"><label for="set-ambang">Ambang peluang hujan</label><select id="set-ambang" class="input">' + opts + '</select></div>' : '') +
       '<div class="sec-title">Sinkron dari iPhone ' + loadingNote('ext') + '</div><div class="list">' + syncStatusHtml() +
-      '<button class="item" data-act="shortcut-code"><span class="grow"><span class="t">Kode untuk Shortcuts</span><span class="s">Buat kode baru untuk Shortcut tidur &amp; agenda di iPhone ini</span></span>' + svg('next', 18, 2) + '</button></div>';
+      '<button class="item" data-act="shortcut-code"><span class="grow"><span class="t">Kode untuk Shortcuts</span><span class="s">Buat kode baru untuk Shortcut tidur di iPhone ini</span></span>' + svg('next', 18, 2) + '</button></div>';
   }
   function shortcutSheet(sh) {
-    return '<b style="font-size:20px">Kode untuk Shortcuts</b><span class="small muted">Tempel dua nilai ini ke Shortcut “EV Family – Tidur” dan “EV Family – Agenda” di iPhone ' + esc(S.me ? S.me.nama : '') + '. Kode hanya ditampilkan sekali — jangan dibagikan.</span>' +
+    return '<b style="font-size:20px">Kode untuk Shortcuts</b><span class="small muted">Tempel dua nilai ini ke Shortcut “EV Family – Tidur” di iPhone ' + esc(S.me ? S.me.nama : '') + '. Kode hanya ditampilkan sekali — jangan dibagikan.</span>' +
       '<div class="field"><label for="sc-url">Alamat (URL)</label><div class="row" style="gap:8px"><input id="sc-url" class="input" style="flex:1;min-width:0" readonly value="' + esc(CFG.API_URL || '') + '"><button class="chip" data-act="copy" data-v="sc-url">Salin</button></div></div>' +
       '<div class="field"><label for="sc-token">Kode (token)</label><div class="row" style="gap:8px"><input id="sc-token" class="input" style="flex:1;min-width:0;font-family:ui-monospace,monospace;font-size:13px" readonly value="' + esc(sh.token) + '"><button class="chip" data-act="copy" data-v="sc-token">Salin</button></div></div>' +
       '<span class="small muted">Kode lama tetap berlaku. Untuk mencabut, ubah kolom <b>aktif</b> menjadi FALSE di tab Perangkat.</span><button class="btn block" data-act="close-sheet">Selesai</button>';
@@ -1074,6 +1079,197 @@
   });
   document.addEventListener('change', function (e) {
     if (e.target.id === 'set-ambang') savePrefs({ ambang_hujan_persen: Number(e.target.value) });
+  });
+
+
+  /* ============================================================ v0.6: REVIEW BULANAN + UNDUH */
+  S.review = store.get('review', {});   // { tahun: data }
+  S.revYear = null;
+  S.revOpen = null;
+  S.revFile = null;                     // { blob, name, type } siap dibagikan
+
+  function loadReview(y, force) {
+    if (!force && S.review[y] && fresh('rv' + y)) return Promise.resolve(S.review[y]);
+    return once('rv' + y, function () { return api('review.tahun', { tahun: y }).then(function (r) { S.review[y] = r; persist('review'); render(); return r; }); });
+  }
+  function isMin(kode) { var k = katMap()[kode]; return !!(k && k.jenis_anggaran === 'minimal'); }
+  var STATUS_TXT = { aman: 'Aman', lewat: 'Lewat', tercapai: 'Tercapai', kurang: 'Kurang', tanpa: 'Tanpa anggaran' };
+  function monthVerdict(b) {
+    if (!b.totalAnggaran && !b.kategori.some(function (k) { return k.anggaran > 0; })) return { txt: 'Belum ada anggaran', cls: 'none' };
+    var bits = [];
+    if (b.kategoriLewat) bits.push(b.kategoriLewat + ' kategori lewat');
+    if (b.minimalKurang) bits.push('charity belum tercapai');
+    return bits.length ? { txt: bits.join(' · '), cls: 'bad' } : { txt: 'Sesuai anggaran', cls: 'good' };
+  }
+  function revBar(k) {
+    if (!k.anggaran) return '';
+    var pct = k.aktual / k.anggaran, w = Math.min(100, Math.round(pct * 100));
+    var color = k.jenis === 'minimal' ? (pct >= 1 ? 'var(--good)' : 'var(--warn-bar)') : (pct > 1 ? 'var(--bad-bar)' : pct >= 0.8 ? 'var(--warn-bar)' : 'var(--deep)');
+    return '<span class="bar thin"><i style="width:' + w + '%;background:' + color + '"></i></span>';
+  }
+  function revDetail(b) {
+    var withB = b.kategori.filter(function (k) { return k.anggaran > 0; }), noB = b.kategori.filter(function (k) { return !k.anggaran; });
+    var note = b.catatan || '';
+    return '<div class="stack rev-detail" style="gap:12px">' +
+      '<div class="grid2" style="gap:8px"><span class="mini light"><span>Masuk</span><b>' + rpS(b.masuk) + '</b></span><span class="mini light"><span>Keluar</span><b>' + rpS(b.keluar) + '</b></span>' +
+      '<span class="mini light"><span>Ditabung</span><b>' + rpS(b.ditabung) + '</b></span><span class="mini light"><span>Sisa</span><b>' + rpS(b.sisa) + '</b></span></div>' +
+      (withB.length ? '<b style="font-size:14px">Anggaran vs aktual</b>' + withB.map(function (k) {
+        var sel = k.jenis === 'minimal' ? k.aktual - k.anggaran : k.anggaran - k.aktual;
+        var cls = k.status === 'lewat' ? 'bad' : k.status === 'kurang' ? 'warn' : 'good';
+        return '<div class="stack" style="gap:4px"><span class="spread"><span style="font-weight:600">' + esc(k.nama) + (k.jenis === 'minimal' ? ' <span class="small muted">(target minimal)</span>' : '') + '</span><span class="tag ' + cls + '">' + STATUS_TXT[k.status] + '</span></span>' + revBar(k) +
+          '<span class="spread small muted"><span>' + rpS(k.aktual) + ' dari ' + rpS(k.anggaran) + '</span><span>' + (sel >= 0 ? (k.jenis === 'minimal' ? 'lebih ' : 'sisa ') + rpS(sel) : (k.jenis === 'minimal' ? 'kurang ' : 'lewat ') + rpS(-sel)) + '</span></span></div>';
+      }).join('') : '<span class="small muted">Belum ada anggaran di bulan ini.</span>') +
+      (noB.length ? '<span class="small muted">Tanpa anggaran: ' + noB.map(function (k) { return esc(k.nama) + ' ' + rpS(k.aktual); }).join(' · ') + '</span>' : '') +
+      (b.terbesar.length ? '<b style="font-size:14px">Pengeluaran terbesar</b>' + b.terbesar.map(function (t) { return '<span class="spread small"><span>' + esc(dShort(t.tanggal) + ' · ' + t.judul) + '</span><b>' + rpS(t.nominal) + '</b></span>'; }).join('') : '') +
+      '<div class="field"><label for="rev-note">Catatan penting ' + esc(monthLabel(b.bulan)) + '</label><textarea id="rev-note" class="input" rows="3" style="padding:10px 14px;min-height:84px;resize:vertical" placeholder="mis. bayar sewa rumah, servis mobil, ulang tahun">' + esc(note) + '</textarea></div>' +
+      '<div class="row" style="justify-content:space-between"><span class="small muted">' + (b.catatan_oleh ? 'Terakhir diisi ' + esc(memberName(b.catatan_oleh)) : '') + '</span><button class="chip dark" data-act="rev-note-save" data-v="' + b.bulan + '">Simpan catatan</button></div>' +
+      '</div>';
+  }
+
+  ROUTES.review = function () {
+    var y = S.revYear || (S.revYear = Number(todayStr().slice(0, 4)));
+    loadReview(y).catch(quietFail); loadBoot().catch(quietFail);
+    var data = S.review[y], months = data ? data.bulan.slice().reverse() : [];
+    var tot = { masuk: 0, keluar: 0, ditabung: 0, sisa: 0, ok: 0, nb: 0 };
+    months.forEach(function (b) { tot.masuk += b.masuk; tot.keluar += b.keluar; tot.ditabung += b.ditabung; tot.sisa += b.sisa; var v = monthVerdict(b); if (v.cls === 'good') tot.ok++; if (v.cls !== 'none') tot.nb++; });
+    var yearSw = '<div class="row" style="gap:4px;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:2px">' +
+      '<button class="icon-btn" style="border:0;width:40px;height:40px" data-act="rev-year" data-d="-1" aria-label="Tahun sebelumnya">' + svg('back', 18, 2) + '</button><b style="font-size:14px;min-width:44px;text-align:center">' + y + '</b>' +
+      '<button class="icon-btn" style="border:0;width:40px;height:40px" data-act="rev-year" data-d="1" aria-label="Tahun berikutnya">' + svg('next', 18, 2) + '</button></div>';
+    return '<div class="app">' + topBar('Review bulanan', 'uang', yearSw) +
+      '<div class="card deep stack"><span class="lbl">Tahun ' + y + loadingNote('rv' + y) + '</span><span class="big">' + rpS(tot.sisa) + '</span><span class="small" style="color:var(--on-deep)">Sisa uang ' + months.length + ' bulan' + (tot.nb ? ' · ' + tot.ok + ' dari ' + tot.nb + ' bulan sesuai anggaran' : '') + '</span>' +
+      '<div class="grid3"><span class="mini"><span>Masuk</span><b>' + rpS(tot.masuk) + '</b></span><span class="mini"><span>Keluar</span><b>' + rpS(tot.keluar) + '</b></span><span class="mini"><span>Ditabung</span><b>' + rpS(tot.ditabung) + '</b></span></div></div>' +
+      '<div class="grid2"><button class="btn light" data-act="rev-dl" data-v="pdf"' + (data ? '' : ' disabled') + '>Unduh PDF</button><button class="btn light" data-act="rev-dl" data-v="xlsx"' + (data ? '' : ' disabled') + '>Unduh Excel</button></div>' +
+      (months.length ? '<div class="stack">' + months.map(function (b) {
+        var v = monthVerdict(b), open = S.revOpen === b.bulan;
+        return '<div class="card stack rev-card' + (open ? ' open' : '') + '" style="gap:10px"><button class="plain rev-head" data-act="rev-open" data-v="' + b.bulan + '" aria-expanded="' + open + '">' +
+          '<span class="spread"><b style="font-size:16px">' + esc(monthLabel(b.bulan)) + '</b><b>' + rpS(b.keluar) + '</b></span>' +
+          '<span class="spread"><span class="tag ' + v.cls + '">' + esc(v.txt) + '</span><span class="small muted" style="white-space:nowrap">keluar · sisa ' + rpS(b.sisa) + '</span></span>' +
+          (b.catatan && !open ? '<span class="small muted rev-note-preview">' + esc(b.catatan) + '</span>' : '') + '</button>' +
+          (open ? revDetail(b) : '') + '</div>';
+      }).join('') + '</div>' : '<div class="empty">' + (data ? 'Belum ada bulan di tahun ' + y + '.' : 'Memuat…') + '</div>') +
+      '<p class="small muted center">Anggaran yang diatur berlaku terus ke bulan-bulan berikutnya sampai diubah. Charity &amp; Gifts memakai target minimal.</p></div>' + nav('uang');
+  };
+
+  /* ---------- unduh */
+  var libLoads = {};
+  function loadScript(src) {
+    if (libLoads[src]) return libLoads[src];
+    libLoads[src] = new Promise(function (ok, no) {
+      var s = document.createElement('script'); s.src = src; s.onload = ok;
+      s.onerror = function () { delete libLoads[src]; no(err('offline', 'Gagal memuat pembuat file — periksa koneksi')); };
+      document.head.appendChild(s);
+    });
+    return libLoads[src];
+  }
+  function plainRp(n) { n = Math.round(Number(n) || 0); return (n < 0 ? '-' : '') + 'Rp' + Math.abs(n).toLocaleString('id-ID'); }
+  function selisihTxt(k) {
+    if (!k.anggaran) return '';
+    var sel = k.jenis === 'minimal' ? k.aktual - k.anggaran : k.anggaran - k.aktual;
+    return plainRp(sel);
+  }
+  function buildPdf(data) {
+    var JsPDF = window.jspdf.jsPDF, doc = new JsPDF({ unit: 'pt', format: 'a4' });
+    var M = 40, Wd = doc.internal.pageSize.getWidth(), deep = [20, 40, 75], accent = [35, 86, 168];
+    var head = { fillColor: deep, textColor: 255, fontStyle: 'bold' };
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(21, 33, 58);
+    doc.text('Review Keuangan EV Family ' + data.tahun, M, 56);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(85, 97, 122);
+    doc.text('Dibuat ' + dateLong(todayStr()) + ' · ' + data.bulan.length + ' bulan', M, 74);
+    doc.autoTable({ startY: 90, margin: { left: M, right: M }, headStyles: head, styles: { fontSize: 9 },
+      head: [['Bulan', 'Masuk', 'Keluar', 'Ditabung', 'Sisa', 'Status anggaran']],
+      body: data.bulan.map(function (b) { return [monthLabel(b.bulan), plainRp(b.masuk), plainRp(b.keluar), plainRp(b.ditabung), plainRp(b.sisa), monthVerdict(b).txt]; }),
+      columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
+      didParseCell: function (c) { if (c.section === 'head' && c.column.index >= 1 && c.column.index <= 4) c.cell.styles.halign = 'right'; } });
+    data.bulan.forEach(function (b) {
+      doc.addPage();
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(21, 33, 58); doc.text(monthLabel(b.bulan), M, 56);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(85, 97, 122);
+      doc.text('Masuk ' + plainRp(b.masuk) + '   Keluar ' + plainRp(b.keluar) + '   Ditabung ' + plainRp(b.ditabung) + '   Sisa ' + plainRp(b.sisa), M, 74);
+      doc.setTextColor.apply(doc, monthVerdict(b).cls === 'bad' ? [163, 54, 31] : monthVerdict(b).cls === 'none' ? [125, 136, 156] : accent); doc.text(monthVerdict(b).txt, M, 90);
+      doc.autoTable({ startY: 102, margin: { left: M, right: M }, headStyles: head, styles: { fontSize: 9 },
+        head: [['Kategori', 'Anggaran', 'Aktual', 'Selisih', 'Status']],
+        body: b.kategori.map(function (k) { return [k.nama + (k.jenis === 'minimal' ? ' (target minimal)' : ''), k.anggaran ? plainRp(k.anggaran) : '-', plainRp(k.aktual), selisihTxt(k) || '-', STATUS_TXT[k.status]]; }),
+        columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+        didParseCell: function (c) { if (c.section === 'head' && c.column.index >= 1 && c.column.index <= 3) c.cell.styles.halign = 'right'; if (c.section === 'body' && c.column.index === 4) { var t = c.cell.raw; if (t === 'Lewat') c.cell.styles.textColor = [163, 54, 31]; else if (t === 'Kurang') c.cell.styles.textColor = [138, 90, 11]; else if (t === 'Aman' || t === 'Tercapai') c.cell.styles.textColor = [31, 107, 71]; } } });
+      var y = doc.lastAutoTable.finalY + 22;
+      if (b.terbesar.length) {
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(21, 33, 58); doc.text('Pengeluaran terbesar', M, y); y += 14;
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
+        b.terbesar.forEach(function (t) { doc.text(dShort(t.tanggal) + ' · ' + t.judul, M, y); doc.text(plainRp(t.nominal), Wd - M, y, { align: 'right' }); y += 14; });
+        y += 8;
+      }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Catatan penting', M, y); y += 14;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(b.catatan ? 21 : 125, b.catatan ? 33 : 136, b.catatan ? 58 : 156);
+      doc.text(doc.splitTextToSize(b.catatan || 'Tidak ada catatan.', Wd - 2 * M), M, y);
+    });
+    return doc.output('blob');
+  }
+  function buildXlsx(data) {
+    var X = window.XLSX, wb = X.utils.book_new();
+    var ring = [['Bulan', 'Masuk', 'Keluar', 'Ditabung', 'Sisa', 'Anggaran (batas)', 'Aktual kategori beranggaran', 'Kategori lewat', 'Charity kurang', 'Status', 'Catatan']];
+    data.bulan.forEach(function (b) { ring.push([monthLabel(b.bulan), b.masuk, b.keluar, b.ditabung, b.sisa, b.totalAnggaran, b.aktualBeranggaran, b.kategoriLewat, b.minimalKurang ? 'Ya' : '', monthVerdict(b).txt, b.catatan || '']); });
+    var det = [['Bulan', 'Kategori', 'Jenis anggaran', 'Anggaran', 'Aktual', 'Selisih', 'Status']];
+    data.bulan.forEach(function (b) { b.kategori.forEach(function (k) { det.push([monthLabel(b.bulan), k.nama, k.jenis === 'minimal' ? 'Target minimal' : 'Batas maksimal', k.anggaran || '', k.aktual, k.anggaran ? (k.jenis === 'minimal' ? k.aktual - k.anggaran : k.anggaran - k.aktual) : '', STATUS_TXT[k.status]]); }); });
+    var big = [['Bulan', 'Tanggal', 'Transaksi', 'Nominal']];
+    data.bulan.forEach(function (b) { b.terbesar.forEach(function (t) { big.push([monthLabel(b.bulan), t.tanggal, t.judul, t.nominal]); }); });
+    [['Ringkasan', ring, [14, 14, 14, 14, 14, 16, 16, 12, 12, 26, 50]], ['Anggaran vs aktual', det, [14, 24, 16, 14, 14, 14, 16]], ['Terbesar', big, [14, 12, 40, 14]]].forEach(function (s) {
+      var ws = X.utils.aoa_to_sheet(s[1]); ws['!cols'] = s[2].map(function (w) { return { wch: w }; });
+      var rng = X.utils.decode_range(ws['!ref']);
+      for (var R = 1; R <= rng.e.r; R++) for (var C = 0; C <= rng.e.c; C++) { var c = ws[X.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n') c.z = '#,##0'; }
+      X.utils.book_append_sheet(wb, ws, s[0]);
+    });
+    var out = X.write(wb, { bookType: 'xlsx', type: 'array' });
+    return new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  }
+  function prepareDownload(kind) {
+    var y = S.revYear, data = S.review[y];
+    if (!data) return;
+    toast('Menyiapkan file…');
+    var p = kind === 'pdf' ? loadScript('lib/jspdf.umd.min.js').then(function () { return loadScript('lib/jspdf.plugin.autotable.min.js'); }) : loadScript('lib/xlsx.full.min.js');
+    p.then(function () {
+      var blob = kind === 'pdf' ? buildPdf(data) : buildXlsx(data);
+      S.revFile = { blob: blob, name: 'Review-EV-Family-' + y + (kind === 'pdf' ? '.pdf' : '.xlsx'), kind: kind };
+      S.sheet = { type: 'rev-file' }; render();
+    }).catch(quietFail);
+  }
+  function deliverFile() {
+    var f = S.revFile; if (!f) return;
+    var file = null;
+    try { file = new File([f.blob], f.name, { type: f.blob.type }); } catch (e) { file = null; }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: f.name }).then(function () { S.sheet = null; render(); }).catch(function (e) { if (e && e.name !== 'AbortError') saveViaLink(f); });
+      return;
+    }
+    saveViaLink(f);
+  }
+  function saveViaLink(f) {
+    var url = URL.createObjectURL(f.blob), a = document.createElement('a');
+    a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    S.sheet = null; render(); toast('File diunduh: ' + f.name);
+  }
+  function revFileSheet() {
+    var f = S.revFile;
+    return '<b style="font-size:20px">File siap</b><span class="small muted">' + esc(f.name) + ' · ' + Math.max(1, Math.round(f.blob.size / 1024)) + ' KB</span>' +
+      '<span class="small muted">Di iPhone pilih <b>Simpan ke File</b> (Save to Files), kirim lewat WhatsApp, atau buka di aplikasi lain.</span>' +
+      '<button class="btn block" data-act="rev-share">Simpan / bagikan file</button>';
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]'); if (!el) return;
+    var act = el.getAttribute('data-act'), v = el.getAttribute('data-v');
+    if (act === 'rev-year') { S.revYear += Number(el.getAttribute('data-d')); S.revOpen = null; render(); }
+    else if (act === 'rev-open') { S.revOpen = S.revOpen === v ? null : v; render(); }
+    else if (act === 'rev-dl') prepareDownload(v);
+    else if (act === 'rev-share') deliverFile();
+    else if (act === 'rev-note-save') {
+      var ta = document.getElementById('rev-note'); if (!ta) return;
+      var teks = ta.value.trim(), y = Number(v.slice(0, 4)), data = S.review[y];
+      var b = data && data.bulan.filter(function (x) { return x.bulan === v; })[0];
+      if (b) { b.catatan = teks; b.catatan_oleh = teks ? (S.me && S.me.id) : ''; persist('review'); }
+      toast('Menyimpan catatan…');
+      api('catatanBulan.simpan', { bulan: v, catatan: teks }).then(function () { toast('Catatan tersimpan'); render(); }).catch(quietFail);
+    }
   });
 
   /* ---------- weather */
@@ -1113,8 +1309,8 @@
     } else if (sh.type === 'budget') {
       var k = katMap()[sh.kategori] || {};
       body = '<b style="font-size:20px">Anggaran ' + esc(k.nama) + '</b><span class="small muted">' + esc(monthLabel(S.month)) + '</span>' +
-        '<div class="field"><label for="s-budget">Batas bulan ini</label><input id="s-budget" class="input" inputmode="numeric" data-money value="' + (sh.nominal ? 'Rp ' + Number(sh.nominal).toLocaleString('id-ID') : '') + '" placeholder="Rp 0"></div>' +
-        '<span class="small muted">Kosongkan atau isi 0 untuk menghapus anggaran kategori ini.</span><button class="btn block" data-act="save-budget">Simpan</button>';
+        '<div class="field"><label for="s-budget">' + (isMin(sh.kategori) ? 'Target minimal per bulan' : 'Batas per bulan') + '</label><input id="s-budget" class="input" inputmode="numeric" data-money value="' + (sh.nominal ? 'Rp ' + Number(sh.nominal).toLocaleString('id-ID') : '') + '" placeholder="Rp 0"></div>' +
+        '<span class="small muted">Berlaku mulai ' + esc(monthLabel(S.month)) + ' dan bulan-bulan berikutnya sampai diubah lagi. Kosongkan atau isi 0 untuk menghentikannya mulai bulan ini.</span><button class="btn block" data-act="save-budget">Simpan</button>';
     } else if (sh.type === 'budget-avg') {
       body = '<b style="font-size:20px">Usulan dari rata-rata 3 bulan</b><span class="small muted">Dibulatkan ke Rp50.000. Bisa diubah lagi per kategori setelah disimpan.</span>' +
         (sh.items.length ? '<div class="list">' + sh.items.map(function (x) { return '<div class="item"><span class="grow"><span class="t">' + esc(x.nama) + '</span></span><span class="amt">' + rpS(x.nominal) + '</span></div>'; }).join('') + '</div>' : '<div class="empty">Tidak ada data 3 bulan terakhir.</div>') +
@@ -1129,6 +1325,7 @@
         '<div class="field"><label for="p-pem">Penanggung jawab</label><select id="p-pem" class="input"><option value="">Berdua</option>' + ['V', 'E'].map(function (x) { return '<option value="' + x + '"' + (p.pemilik === x ? ' selected' : '') + '>' + esc(memberName(x)) + '</option>'; }).join('') + '</select></div>' +
         '<button class="btn block" data-act="save-pos">Simpan</button>' + (p.id ? '<button class="btn block danger" data-act="del-pos">Hapus pos</button>' : '');
     } else if (sh.type === 'shortcut') body = shortcutSheet(sh);
+    else if (sh.type === 'rev-file') body = revFileSheet();
     return '<div class="overlay" data-act="close-sheet"><div class="sheet" role="dialog" aria-modal="true" data-stop="1"><span class="handle"></span>' + body + '</div></div>';
   }
   function moneyVal(id) { var el = document.getElementById(id); return el ? digits(el.value) : 0; }
@@ -1149,7 +1346,7 @@
   function saveBudget(items) {
     var m = S.month;
     S.sheet = null; render(); toast('Menyimpan anggaran…');
-    api('anggaran.simpan', { bulan: m, items: items }).then(function (l) { S.budget[m] = l; persist('budget'); render(); toast('Anggaran tersimpan'); }).catch(quietFail);
+    api('anggaran.simpan', { bulan: m, items: items }).then(function (l) { S.budget = {}; S.budget[m] = l; persist('budget'); Object.keys(S.lastLoad).forEach(function (k) { if (/^(bg|rv)/.test(k)) delete S.lastLoad[k]; }); render(); toast('Anggaran tersimpan · berlaku seterusnya'); }).catch(quietFail);
   }
   function savePos() {
     var p = S.sheet.pos;
@@ -1186,8 +1383,8 @@
       case 'reload-aset': loadAset(true).then(function () { toast('Diperbarui'); }).catch(quietFail); render(); break;
       case 'reload-all':
         S.lastLoad = {}; S.tx = {}; S.budget = {}; S.pos = {}; S.tx12 = null; S.tasks = { tugas: [], kejadian: [], dari: null, sampai: null };
-        S.ext = { agenda: [], sumber: {}, sinkron_google: '', dari: null }; S.sleep = { list: [], sampai: null };
-        ['tx', 'budget', 'pos', 'tx12', 'tasks', 'ext', 'sleep'].forEach(persist);
+        S.ext = { agenda: [], sumber: {}, sinkron_google: '', dari: null }; S.sleep = { list: [], sampai: null }; S.review = {};
+        ['tx', 'budget', 'pos', 'tx12', 'tasks', 'ext', 'sleep', 'review'].forEach(persist);
         loadBoot(true).then(function () { toast('Data diperbarui'); }).catch(quietFail); render(); break;
       case 'f-pem': S.filter.pem = v; render(); break;
       case 'f-jenis':
@@ -1299,14 +1496,32 @@
   }
 
   /* ============================================================ start */
+  var swReg = null;
   function start() {
     var h = location.hash.replace('#/', '');
     if (h && ROUTES[h] && h !== 'catat' && h !== 'tugasform') S.route = h; else if (h === 'catat' || h === 'tugasform') S.route = 'beranda';
     render();
     if (store.get('token')) { loadBoot().catch(quietFail); loadTasks().catch(quietFail); flushOutbox(); }
     window.addEventListener('online', flushOutbox);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && store.get('token')) { render(); flushOutbox(); } });
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () { /* abaikan */ });
+    // Kunci zoom: cubit (pinch) dan ketuk dua kali tidak memperbesar tampilan.
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+    document.addEventListener('dblclick', function (e) { e.preventDefault(); }, { passive: false });
+    document.addEventListener('touchmove', function (e) { if (e.touches && e.touches.length > 1) e.preventDefault(); }, { passive: false });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (swReg && swReg.update) swReg.update().catch(function () { /* abaikan */ });
+      if (store.get('token')) { render(); flushOutbox(); }
+    });
+    if ('serviceWorker' in navigator && location.protocol === 'https:') {
+      // Versi baru terpasang → muat ulang sekali (ditunda bila sedang mengisi formulir).
+      var hadCtrl = !!navigator.serviceWorker.controller, reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadCtrl || reloading) return;
+        if (S.form || S.tform || S.sheet) { toast('Versi baru siap — buka ulang aplikasi setelah selesai'); return; }
+        reloading = true; location.reload();
+      });
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) { swReg = reg; reg.update().catch(function () { /* abaikan */ }); }).catch(function () { /* abaikan */ });
+    }
   }
   window.EVF = { S: S, render: render, go: go }; // untuk uji
   start();
