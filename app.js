@@ -1,9 +1,9 @@
-/* EV Family — aplikasi web (v0.6: + review bulanan & unduh, anggaran berlanjut, target minimal charity) */
+/* EV Family — aplikasi web (v0.7: + push notification sendiri) */
 (function () {
   'use strict';
 
   var CFG = window.EVF_CONFIG || {};
-  var APP_VERSION = '0.6.0';
+  var APP_VERSION = '0.7.0';
   var TZ = 'Asia/Jakarta';
   var BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   var BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -920,6 +920,7 @@
   }
   function afterLogin() {
     S.route = 'beranda'; history.replaceState(null, '', '#/beranda');
+    syncAuthToSW();
     loadBoot(true).then(function () { render(); flushOutbox(); }).catch(quietFail);
     render();
   }
@@ -1042,7 +1043,8 @@
   function notifSection() {
     var p = prefs(), on = p.notifikasi_hujan !== false, amb = Number(p.ambang_hujan_persen) || 50;
     var opts = [30, 40, 50, 60, 70, 80].map(function (n) { return '<option value="' + n + '"' + (n === amb ? ' selected' : '') + '>' + n + '%</option>'; }).join('');
-    return '<div class="sec-title">Notifikasi</div>' +
+    refreshPush();
+    return '<div class="sec-title">Notifikasi</div>' + pushCard() +
       '<div class="toggle-row"><span><b>Notifikasi hujan pukul 06.00</b><br><span class="small muted">Muncul bila peluang hujan hari ini ≥ ambang</span></span><button class="switch" data-act="set-hujan" aria-pressed="' + on + '" aria-label="Notifikasi hujan"></button></div>' +
       (on ? '<div class="field"><label for="set-ambang">Ambang peluang hujan</label><select id="set-ambang" class="input">' + opts + '</select></div>' : '') +
       '<div class="sec-title">Sinkron dari iPhone ' + loadingNote('ext') + '</div><div class="list">' + syncStatusHtml() +
@@ -1272,6 +1274,87 @@
     }
   });
 
+
+  /* ============================================================ v0.7: PUSH NOTIFICATION */
+  var PUSH = { reg: null, sub: null, key: store.get('pushKey'), state: 'cek', busy: false };
+  function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+  function isStandalone() { return window.navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+  function b64ToU8(s) {
+    s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+    var raw = atob(s), out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+  /** Service worker butuh kode perangkat untuk mengambil isi notifikasi; disimpan di Cache Storage (tidak dibagikan ke situs lain). */
+  function syncAuthToSW() {
+    if (!('caches' in window)) return;
+    var tok = store.get('token'), url = new URL('__evf_auth', location.href).href;
+    caches.open('evf-auth').then(function (c) {
+      return tok ? c.put(url, new Response(JSON.stringify({ token: tok, api: CFG.API_URL }), { headers: { 'Content-Type': 'application/json' } })) : c.delete(url);
+    }).catch(function () { /* abaikan */ });
+  }
+  function refreshPush() {
+    if (!pushSupported()) { PUSH.state = 'unsupported'; return; }
+    if (!PUSH.key) api('push.kunci').then(function (r) { PUSH.key = r.publicKey; store.set('pushKey', r.publicKey); }).catch(function () { /* coba lagi nanti */ });
+    navigator.serviceWorker.ready.then(function (reg) { PUSH.reg = reg; return reg.pushManager.getSubscription(); }).then(function (sub) {
+      PUSH.sub = sub;
+      var st = sub ? 'on' : (Notification.permission === 'denied' ? 'denied' : 'off');
+      if (st !== PUSH.state) { PUSH.state = st; if (S.route === 'pengaturan') render(); }
+    }).catch(function () { /* abaikan */ });
+  }
+  function enablePush() {
+    if (PUSH.busy) return;
+    if (!PUSH.reg || !PUSH.key) { refreshPush(); return toast('Menyiapkan… ketuk sekali lagi'); }
+    var subscribe = function () { return PUSH.reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(PUSH.key) }); };
+    var p = Notification.permission === 'granted' ? subscribe() : Notification.requestPermission().then(function (perm) {
+      if (perm !== 'granted') throw err('denied', 'Izin notifikasi tidak diberikan');
+      return subscribe();
+    });
+    PUSH.busy = true; render();
+    p.then(function (sub) {
+      PUSH.sub = sub;
+      return api('push.daftar', { langganan: sub.toJSON ? sub.toJSON() : { endpoint: sub.endpoint }, perangkat: (S.me ? S.me.nama + ' · ' : '') + deviceName() });
+    }).then(function () {
+      PUSH.state = 'on'; PUSH.busy = false; render(); syncAuthToSW();
+      toast('Notifikasi aktif — mengirim notifikasi uji…');
+      return api('push.uji');
+    }).catch(function (e) {
+      PUSH.busy = false;
+      if (e && e.code === 'denied') PUSH.state = 'denied';
+      render(); toast(e && e.message ? e.message : 'Gagal mengaktifkan notifikasi');
+    });
+  }
+  function disablePush() {
+    var sub = PUSH.sub; if (!sub) return;
+    var ep = sub.endpoint;
+    sub.unsubscribe().catch(function () { /* abaikan */ }).then(function () {
+      PUSH.sub = null; PUSH.state = 'off'; render(); toast('Notifikasi dimatikan di HP ini');
+      return api('push.hapus', { endpoint: ep });
+    }).catch(quietFail);
+  }
+  function pushCard() {
+    var st = PUSH.state, body = '', btns = '';
+    if (st === 'unsupported') body = isStandalone() ? 'HP ini belum mendukung notifikasi aplikasi web. Perbarui iPhone ke iOS 16.4 atau lebih baru.' : 'Buka EV Family dari ikon di layar utama (bukan dari Safari) untuk mengaktifkan notifikasi.';
+    else if (st === 'denied') body = 'Izin notifikasi ditolak. Buka Pengaturan iPhone → Notifikasi → EV Family → nyalakan Izinkan Notifikasi, lalu buka ulang aplikasi.';
+    else if (st === 'off') { body = 'Belum aktif. Pengingat 1 jam sebelum tugas/agenda, ringkasan 06.00, dan peringatan hujan dikirim langsung ke HP ini, tanpa lewat kalender.'; btns = '<button class="btn block" data-act="push-on"' + (PUSH.busy ? ' disabled' : '') + '>' + (PUSH.busy ? 'Mengaktifkan…' : 'Aktifkan notifikasi') + '</button>'; }
+    else if (st === 'on') { body = 'Aktif di HP ini. Pengingat tugas, ringkasan 06.00, dan peringatan hujan datang sebagai notifikasi EV Family.'; btns = '<div class="grid2"><button class="btn light" data-act="push-test">Kirim uji</button><button class="btn light" data-act="push-off">Matikan</button></div>'; }
+    else body = 'Memeriksa…';
+    return '<div class="card stack push-card" style="gap:10px"><span class="spread"><b>Notifikasi di HP ini</b><span class="tag ' + (st === 'on' ? 'good' : st === 'off' ? 'warn' : 'none') + '">' + (st === 'on' ? 'Aktif' : st === 'off' ? 'Belum aktif' : st === 'denied' ? 'Ditolak' : st === 'unsupported' ? 'Tidak tersedia' : '…') + '</span></span>' +
+      '<span class="small muted" style="line-height:1.5">' + body + '</span>' + btns + '</div>';
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]'); if (!el) return;
+    var act = el.getAttribute('data-act');
+    if (act === 'push-on') enablePush();
+    else if (act === 'push-off') disablePush();
+    else if (act === 'push-test') { toast('Mengirim notifikasi uji…'); api('push.uji').then(function (r) { toast(r.terkirim ? 'Terkirim — tunggu beberapa detik' : 'Belum ada HP aktif untuk akun ini'); }).catch(quietFail); }
+  });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (e) {
+    var d = e.data || {};
+    if (d.type === 'go' && d.route && ROUTES[d.route]) go(d.route);
+  });
+
   /* ---------- weather */
   function weatherIcon(c) { c = Number(c); if (c === 0) return 'sun'; if (c <= 2) return 'cloudsun'; if (c === 3) return 'cloud'; if (c === 45 || c === 48) return 'fog'; if (c >= 95) return 'storm'; if (c >= 51) return 'rain'; return 'cloud'; }
   function loadWeather() {
@@ -1458,7 +1541,7 @@
       case 'login-code': loginWithCode(); break;
       case 'logout':
         if (!confirm('Keluar dari EV Family di perangkat ini?')) return;
-        api('auth.keluar').catch(function () { /* tetap keluar */ }).then(function () { store.clearAll(); location.hash = ''; location.reload(); });
+        api('auth.keluar').catch(function () { /* tetap keluar */ }).then(function () { store.clearAll(); syncAuthToSW(); var done = function () { location.hash = ''; location.reload(); }; if (PUSH.sub) PUSH.sub.unsubscribe().then(done, done); else setTimeout(done, 300); });
         break;
     }
   });
@@ -1501,7 +1584,7 @@
     var h = location.hash.replace('#/', '');
     if (h && ROUTES[h] && h !== 'catat' && h !== 'tugasform') S.route = h; else if (h === 'catat' || h === 'tugasform') S.route = 'beranda';
     render();
-    if (store.get('token')) { loadBoot().catch(quietFail); loadTasks().catch(quietFail); flushOutbox(); }
+    if (store.get('token')) { loadBoot().catch(quietFail); loadTasks().catch(quietFail); flushOutbox(); syncAuthToSW(); }
     window.addEventListener('online', flushOutbox);
     // Kunci zoom: cubit (pinch) dan ketuk dua kali tidak memperbesar tampilan.
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
