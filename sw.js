@@ -1,8 +1,8 @@
 /* EV Family service worker: aplikasi tetap terbuka cepat dan bisa dibuka tanpa sinyal.
    Data keuangan TIDAK disimpan di sini (hanya file tampilan). Naikkan VERSION setiap mengunggah file baru.
    v0.6.0: halaman utama diambil dari jaringan dulu (versi baru langsung terpakai); cadangan offline tetap ada. */
-const VERSION = 'evf-0.8.0';
-const SHELL = ['./', 'index.html', 'styles.css?v=0.8.0', 'app.js?v=0.8.0', 'config.js?v=0.8.0', 'manifest.webmanifest',
+const VERSION = 'evf-0.9.0';
+const SHELL = ['./', 'index.html', 'styles.css?v=0.9.0', 'app.js?v=0.9.0', 'config.js?v=0.9.0', 'manifest.webmanifest',
   'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
